@@ -1,0 +1,35 @@
+[Unit]
+Description=Cron MCP Server - Conversational Cron Management
+Documentation=https://github.com/yourusername/cron-mcp
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/node /opt/cron-mcp/dist/index.js
+WorkingDirectory=/opt/cron-mcp
+Restart=on-failure
+RestartSec=5
+
+# Security hardening
+User=cronmcp
+Group=cronmcp
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+
+# Allow access to crontab
+ReadWritePaths=/var/spool/cron
+ReadWritePaths=/var/backups/cronmcp
+
+# Environment
+Environment=NODE_ENV=production
+Environment=CRONMCP_BACKUP_DIR=/var/backups/cronmcp
+
+# Logging
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=cron-mcp
+
+[Install]
+WantedBy=multi-user.target
