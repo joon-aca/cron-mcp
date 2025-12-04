@@ -30,7 +30,8 @@
     "execa": "^8.0.1",
     "later": "^1.2.0",
     "uuid": "^9.0.1",
-    "yaml": "^2.3.4"
+    "yaml": "^2.3.4",
+    "zod": "^4.1.13"
   },
   "devDependencies": {
     "@types/node": "^20.10.0",
