@@ -30,17 +30,29 @@ export type CronJob = {
 };
 
 /**
+ * Segment types for preserving exact crontab structure during round-trips.
+ * Segments maintain the original ordering of jobs, env vars, and raw content.
+ */
+export type CrontabSegment =
+  | { kind: "job"; jobIndex: number }
+  | { kind: "env"; key: string; value: string }
+  | { kind: "raw"; lines: string[] };
+
+/**
  * Represents the result of parsing a crontab
  */
 export type ParsedCrontab = {
   /** All parsed cron jobs */
   jobs: CronJob[];
   
-  /** Environment variable definitions (e.g., SHELL=/bin/bash) */
-  envVars: Record<string, string>;
+  /** 
+   * Ordered segments preserving exact crontab structure.
+   * Use this for faithful round-trip serialization.
+   */
+  segments: CrontabSegment[];
   
-  /** Lines that couldn't be parsed (preserved for safety) */
-  unparsedLines: string[];
+  /** Environment variable definitions (convenience accessor, derived from segments) */
+  envVars: Record<string, string>;
 };
 
 /**

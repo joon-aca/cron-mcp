@@ -8,9 +8,10 @@
  * - Comments (both regular and metadata)
  * - Disabled (commented-out) cron entries
  * - Preserves unknown/foreign entries
+ * - Maintains exact ordering via segments for round-trip fidelity
  */
 
-import { CronJob, ParsedCrontab } from "./cronJobModel.js";
+import { CronJob, ParsedCrontab, CrontabSegment } from "./cronJobModel.js";
 import { isMetadataLine, parseMetadata, JobMetadata } from "./jobMetadata.js";
 
 /** Regex to match a cron schedule (5 fields) */
@@ -127,31 +128,45 @@ export function parseEnvVar(line: string): { key: string; value: string } | null
 }
 
 /**
- * Parse a complete crontab into structured data
+ * Parse a complete crontab into structured data with segments
  * @param lines - Array of crontab lines
- * @returns Parsed crontab with jobs, env vars, and unparsed lines
+ * @returns Parsed crontab with jobs, segments, and env vars
  */
 export function parseCrontab(lines: string[]): ParsedCrontab {
   const jobs: CronJob[] = [];
+  const segments: CrontabSegment[] = [];
   const envVars: Record<string, string> = {};
-  const unparsedLines: string[] = [];
 
   let currentMetadataLines: string[] = [];
   let currentMetadata: JobMetadata = {};
+  let pendingRawLines: string[] = [];
   let lineIndex = 0;
+
+  // Helper to flush pending raw lines as a segment
+  const flushRawLines = () => {
+    if (pendingRawLines.length > 0) {
+      segments.push({ kind: "raw", lines: [...pendingRawLines] });
+      pendingRawLines = [];
+    }
+  };
+
+  // Helper to flush orphaned metadata lines to pending raw
+  const flushOrphanedMetadata = () => {
+    if (currentMetadataLines.length > 0) {
+      pendingRawLines.push(...currentMetadataLines);
+      currentMetadataLines = [];
+      currentMetadata = {};
+    }
+  };
 
   while (lineIndex < lines.length) {
     const line = lines[lineIndex];
     const trimmed = line.trim();
 
-    // Empty line - reset metadata accumulator
+    // Empty line - reset metadata accumulator and add to pending raw
     if (!trimmed) {
-      if (currentMetadataLines.length > 0) {
-        // Orphaned metadata lines - preserve as unparsed
-        unparsedLines.push(...currentMetadataLines);
-        currentMetadataLines = [];
-        currentMetadata = {};
-      }
+      flushOrphanedMetadata();
+      pendingRawLines.push(line);
       lineIndex++;
       continue;
     }
@@ -166,8 +181,11 @@ export function parseCrontab(lines: string[]): ParsedCrontab {
 
     // Environment variable
     const envMatch = parseEnvVar(line);
-    if (envMatch && !line.trim().startsWith("#")) {
+    if (envMatch && !trimmed.startsWith("#")) {
+      flushOrphanedMetadata();
+      flushRawLines();
       envVars[envMatch.key] = envMatch.value;
+      segments.push({ kind: "env", key: envMatch.key, value: envMatch.value });
       lineIndex++;
       continue;
     }
@@ -176,10 +194,11 @@ export function parseCrontab(lines: string[]): ParsedCrontab {
     if (isCronLine(line)) {
       const parsed = parseCronLine(line);
       if (parsed) {
+        flushRawLines();
         const rawLines = [...currentMetadataLines, line];
         const isManaged = currentMetadata.id !== undefined;
 
-        jobs.push({
+        const job: CronJob = {
           id: currentMetadata.id ?? `foreign-${jobs.length}`,
           schedule: parsed.schedule,
           command: parsed.command,
@@ -187,7 +206,11 @@ export function parseCrontab(lines: string[]): ParsedCrontab {
           enabled: true,
           source: isManaged ? "managed" : "foreign",
           rawLines,
-        });
+        };
+
+        const jobIndex = jobs.length;
+        jobs.push(job);
+        segments.push({ kind: "job", jobIndex });
 
         currentMetadataLines = [];
         currentMetadata = {};
@@ -200,10 +223,11 @@ export function parseCrontab(lines: string[]): ParsedCrontab {
     if (isDisabledCronLine(line)) {
       const parsed = parseDisabledCronLine(line);
       if (parsed) {
+        flushRawLines();
         const rawLines = [...currentMetadataLines, line];
         const isManaged = currentMetadata.id !== undefined;
 
-        jobs.push({
+        const job: CronJob = {
           id: currentMetadata.id ?? `foreign-${jobs.length}`,
           schedule: parsed.schedule,
           command: parsed.command,
@@ -211,7 +235,11 @@ export function parseCrontab(lines: string[]): ParsedCrontab {
           enabled: false,
           source: isManaged ? "managed" : "foreign",
           rawLines,
-        });
+        };
+
+        const jobIndex = jobs.length;
+        jobs.push(job);
+        segments.push({ kind: "job", jobIndex });
 
         currentMetadataLines = [];
         currentMetadata = {};
@@ -228,22 +256,17 @@ export function parseCrontab(lines: string[]): ParsedCrontab {
       continue;
     }
 
-    // Unknown line - preserve as unparsed
-    if (currentMetadataLines.length > 0) {
-      unparsedLines.push(...currentMetadataLines);
-      currentMetadataLines = [];
-      currentMetadata = {};
-    }
-    unparsedLines.push(line);
+    // Unknown line - add to pending raw
+    flushOrphanedMetadata();
+    pendingRawLines.push(line);
     lineIndex++;
   }
 
-  // Handle any remaining metadata lines
-  if (currentMetadataLines.length > 0) {
-    unparsedLines.push(...currentMetadataLines);
-  }
+  // Handle any remaining metadata lines and pending raw
+  flushOrphanedMetadata();
+  flushRawLines();
 
-  return { jobs, envVars, unparsedLines };
+  return { jobs, segments, envVars };
 }
 
 /**

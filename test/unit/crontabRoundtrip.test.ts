@@ -5,13 +5,14 @@
  * - Metadata + jobs round-trip
  * - Foreign blocks stay in place
  * - Enabling/disabling works (enabled: false → commented job line)
+ * - Segments preserve exact ordering and raw content
  */
 
 import { describe, it } from "node:test";
 import assert from "node:assert";
 import { parseCrontab, parseCrontabText } from "../../src/domain/cronParser.js";
 import { serializeCrontab, serializeJob } from "../../src/domain/cronSerializer.js";
-import { CronJob, ParsedCrontab } from "../../src/domain/cronJobModel.js";
+import { CronJob, ParsedCrontab, CrontabSegment } from "../../src/domain/cronJobModel.js";
 
 describe("Crontab Round-trip", () => {
   describe("Metadata + jobs round-trip", () => {
@@ -425,6 +426,146 @@ describe("Crontab Round-trip", () => {
 
       const parsed = parseCrontab(original);
       assert.strictEqual(parsed.jobs.length, 2);
+    });
+  });
+
+  describe("Segments preservation", () => {
+    it("should create correct segment types for mixed content", () => {
+      const original = [
+        "SHELL=/bin/bash",
+        "",
+        "# cronmcp:id=job-1",
+        "0 1 * * * /opt/job1.sh",
+        "",
+        "# Some random comment",
+        "30 2 * * * /opt/foreign.sh",
+      ];
+
+      const parsed = parseCrontab(original);
+      
+      // Verify segments are created
+      assert.ok(parsed.segments.length > 0, "Should have segments");
+      
+      // Find segment types
+      const envSegments = parsed.segments.filter(s => s.kind === "env");
+      const jobSegments = parsed.segments.filter(s => s.kind === "job");
+      const rawSegments = parsed.segments.filter(s => s.kind === "raw");
+      
+      assert.strictEqual(envSegments.length, 1, "Should have 1 env segment");
+      assert.strictEqual(jobSegments.length, 2, "Should have 2 job segments");
+      assert.ok(rawSegments.length >= 1, "Should have at least 1 raw segment (blank lines)");
+      
+      // Verify env segment
+      const envSeg = envSegments[0] as { kind: "env"; key: string; value: string };
+      assert.strictEqual(envSeg.key, "SHELL");
+      assert.strictEqual(envSeg.value, "/bin/bash");
+    });
+
+    it("should preserve exact ordering via segments", () => {
+      const original = [
+        "# Header comment",
+        "SHELL=/bin/bash",
+        "",
+        "0 1 * * * /opt/first.sh",
+        "",
+        "# Middle comment that should stay here",
+        "",
+        "0 2 * * * /opt/second.sh",
+        "",
+        "# Footer comment",
+      ];
+
+      const parsed = parseCrontab(original);
+      const serialized = serializeCrontab(parsed);
+      const text = serialized.join("\n");
+
+      // Header comment should appear before SHELL
+      const headerIdx = text.indexOf("Header comment");
+      const shellIdx = text.indexOf("SHELL=");
+      assert.ok(headerIdx < shellIdx, "Header should come before SHELL");
+
+      // First job should come before middle comment
+      const firstJobIdx = text.indexOf("/opt/first.sh");
+      const middleIdx = text.indexOf("Middle comment");
+      assert.ok(firstJobIdx < middleIdx, "First job should come before middle comment");
+
+      // Middle comment should come before second job
+      const secondJobIdx = text.indexOf("/opt/second.sh");
+      assert.ok(middleIdx < secondJobIdx, "Middle comment should come before second job");
+
+      // Footer should be at the end
+      const footerIdx = text.indexOf("Footer comment");
+      assert.ok(footerIdx > secondJobIdx, "Footer should come after second job");
+    });
+
+    it("should preserve blank lines in their original positions", () => {
+      const original = [
+        "SHELL=/bin/bash",
+        "",
+        "",
+        "0 1 * * * /opt/job.sh",
+        "",
+        "",
+        "",
+      ];
+
+      const parsed = parseCrontab(original);
+      const serialized = serializeCrontab(parsed);
+
+      // Count blank lines
+      const originalBlanks = original.filter(l => l === "").length;
+      const serializedBlanks = serialized.filter(l => l === "").length;
+      
+      assert.strictEqual(serializedBlanks, originalBlanks, "Should preserve same number of blank lines");
+    });
+
+    it("should allow inserting a new job at a specific position via segments", () => {
+      const original = [
+        "# cronmcp:id=job-1",
+        "0 1 * * * /opt/job1.sh",
+        "",
+        "# cronmcp:id=job-2",
+        "0 2 * * * /opt/job2.sh",
+      ];
+
+      const parsed = parseCrontab(original);
+      
+      // Add a new job
+      const newJob: CronJob = {
+        id: "job-new",
+        schedule: "30 1 * * *",
+        command: "/opt/new-job.sh",
+        description: "Inserted job",
+        enabled: true,
+        source: "managed",
+        rawLines: [],
+      };
+      
+      // Insert the new job between job-1 and job-2
+      const newJobIndex = parsed.jobs.length;
+      parsed.jobs.push(newJob);
+      
+      // Find the position of job-1's segment and insert after it
+      const job1SegmentIdx = parsed.segments.findIndex(
+        s => s.kind === "job" && s.jobIndex === 0
+      );
+      
+      // Insert blank line and new job segment after job-1
+      parsed.segments.splice(job1SegmentIdx + 1, 0,
+        { kind: "raw", lines: [""] },
+        { kind: "job", jobIndex: newJobIndex }
+      );
+
+      const serialized = serializeCrontab(parsed);
+      const text = serialized.join("\n");
+
+      // Verify order: job1 -> new-job -> job2
+      const job1Idx = text.indexOf("/opt/job1.sh");
+      const newJobIdx = text.indexOf("/opt/new-job.sh");
+      const job2Idx = text.indexOf("/opt/job2.sh");
+
+      assert.ok(job1Idx < newJobIdx, "job-1 should come before new job");
+      assert.ok(newJobIdx < job2Idx, "new job should come before job-2");
     });
   });
 });
