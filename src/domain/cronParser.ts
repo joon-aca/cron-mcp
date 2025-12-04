@@ -23,6 +23,28 @@ const ENV_VAR_REGEX = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/;
 const DISABLED_CRON_REGEX = /^#\s*(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(.+)$/;
 
 /**
+ * Regex patterns for valid cron field values
+ * Each field can be: number, asterisk, ranges (1-5), lists (1,2,3), steps, or combinations
+ */
+const CRON_FIELD_PATTERN = /^(\*|[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*)(\/[0-9]+)?$/;
+
+/**
+ * Check if a value looks like a valid cron schedule field
+ */
+function looksLikeCronField(value: string): boolean {
+  // Must match the cron field pattern
+  return CRON_FIELD_PATTERN.test(value);
+}
+
+/**
+ * Check if 5 values look like a cron schedule (minute, hour, day, month, weekday)
+ */
+function looksLikeCronSchedule(fields: string[]): boolean {
+  if (fields.length !== 5) return false;
+  return fields.every(f => looksLikeCronField(f));
+}
+
+/**
  * Check if a line looks like a cron schedule entry
  */
 export function isCronLine(line: string): boolean {
@@ -30,7 +52,11 @@ export function isCronLine(line: string): boolean {
   if (!trimmed || trimmed.startsWith("#")) {
     return false;
   }
-  return CRON_SCHEDULE_REGEX.test(trimmed);
+  const match = trimmed.match(CRON_SCHEDULE_REGEX);
+  if (!match) return false;
+  
+  // Validate that the first 5 fields look like cron fields
+  return looksLikeCronSchedule([match[1], match[2], match[3], match[4], match[5]]);
 }
 
 /**
@@ -45,7 +71,11 @@ export function isDisabledCronLine(line: string): boolean {
   if (isMetadataLine(trimmed)) {
     return false;
   }
-  return DISABLED_CRON_REGEX.test(trimmed);
+  const match = trimmed.match(DISABLED_CRON_REGEX);
+  if (!match) return false;
+  
+  // Validate that the first 5 fields look like cron fields, not just any words
+  return looksLikeCronSchedule([match[1], match[2], match[3], match[4], match[5]]);
 }
 
 /**
