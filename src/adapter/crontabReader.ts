@@ -3,53 +3,107 @@
  * This module handles interaction with `crontab -l`
  */
 
-import { runShell } from "../util/shell.js";
+import { runShell, ShellError } from "../util/shell.js";
+
+/** Indicates the source/state of the crontab snapshot */
+export type CrontabSource = "user" | "empty" | "error";
 
 /**
- * Read the current user's crontab
- * @returns Array of crontab lines, empty array if no crontab exists
+ * Structured snapshot of a crontab
  */
-export async function readCrontab(): Promise<string[]> {
-  const { stdout, stderr, exitCode } = await runShell("crontab", ["-l"]);
+export interface CrontabSnapshot {
+  /** Raw crontab text exactly as returned by `crontab -l`, normalized to Unix LF */
+  rawText: string;
+  /** Raw crontab lines (split on '\n') */
+  lines: string[];
+  /** Indicates whether this is from an actual crontab, empty state, or error */
+  source: CrontabSource;
+  /** Error message if source is "error" */
+  error?: string;
+}
 
-  if (exitCode !== 0) {
-    // "no crontab for <user>" is a normal case, not an error
-    if (stderr.includes("no crontab for")) {
-      return [];
-    }
-    throw new Error(`Failed to read crontab: ${stderr}`);
-  }
-
-  // Split into lines, preserving empty lines but removing trailing newline
-  const lines = stdout.split("\n");
-  
-  // Remove trailing empty line if present (crontab usually ends with newline)
-  if (lines.length > 0 && lines[lines.length - 1] === "") {
-    lines.pop();
-  }
-
-  return lines;
+export interface ReadCrontabOptions {
+  /** Optional user to read crontab for (crontab -u <user> -l) */
+  user?: string;
 }
 
 /**
- * Read crontab for a specific user (requires appropriate permissions)
- * @param user - Username to read crontab for
- * @returns Array of crontab lines
+ * Normalize newlines to '\n' for consistent internal representation
  */
-export async function readCrontabForUser(user: string): Promise<string[]> {
-  const { stdout, stderr, exitCode } = await runShell("crontab", ["-u", user, "-l"]);
+function normalizeNewlines(text: string): string {
+  return text.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+}
 
-  if (exitCode !== 0) {
-    if (stderr.includes("no crontab for")) {
-      return [];
+/**
+ * Detects the "no crontab for <user>" message in stderr
+ */
+function isNoCrontabMessage(stderr: string): boolean {
+  const normalized = stderr.toLowerCase();
+  return normalized.includes("no crontab for");
+}
+
+/**
+ * Read the crontab for a given user (or the current user if unspecified).
+ * Returns a CrontabSnapshot that downstream layers can parse.
+ * 
+ * @param options - Optional user specification
+ * @returns CrontabSnapshot with lines, rawText, and source indicator
+ */
+export async function readCrontab(
+  options: ReadCrontabOptions = {}
+): Promise<CrontabSnapshot> {
+  const { user } = options;
+
+  const args: string[] = [];
+  if (user) {
+    args.push("-u", user);
+  }
+  args.push("-l");
+
+  try {
+    const result = await runShell("crontab", args, {
+      tolerateNonZeroExit: true,
+    });
+
+    // "no crontab for user" is a normal case - return empty snapshot
+    if (result.exitCode !== 0 && isNoCrontabMessage(result.stderr)) {
+      return {
+        rawText: "",
+        lines: [],
+        source: "empty",
+      };
     }
-    throw new Error(`Failed to read crontab for user ${user}: ${stderr}`);
-  }
 
-  const lines = stdout.split("\n");
-  if (lines.length > 0 && lines[lines.length - 1] === "") {
-    lines.pop();
-  }
+    // Any other non-zero exit is an error
+    if (result.exitCode !== 0) {
+      throw new ShellError("crontab", args, result);
+    }
 
-  return lines;
+    // Normalize and split into lines
+    const normalized = normalizeNewlines(result.stdout.trimEnd());
+    const lines = normalized === "" ? [] : normalized.split("\n");
+
+    return {
+      rawText: normalized,
+      lines,
+      source: "user",
+    };
+  } catch (err) {
+    const errorMessage = err instanceof Error ? err.message : "Unknown error";
+    return {
+      rawText: "",
+      lines: [],
+      source: "error",
+      error: errorMessage,
+    };
+  }
+}
+
+/**
+ * Read crontab for a specific user (convenience wrapper)
+ * @param user - Username to read crontab for
+ * @returns CrontabSnapshot
+ */
+export async function readCrontabForUser(user: string): Promise<CrontabSnapshot> {
+  return readCrontab({ user });
 }

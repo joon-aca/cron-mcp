@@ -1,357 +1,270 @@
-Perfect. Now that we have a **clean, canonical project summary**, the next step is to turn this into a **development plan** — a practical, ordered roadmap that you can hand directly to engineers or start implementing yourself.
+# Cron MCP — Development Roadmap
 
-Below is a **concrete, detailed, step-by-step development plan** broken into phases, with explicit implementation steps, module boundaries, file structures, and recommended libraries. This isn’t fluffy “high-level guidance”; it’s an opinionated build plan.
+A concrete, step-by-step development plan for building the Cron MCP server.
 
 ---
 
-# 🚀 **Cron MCP — Structured Development Roadmap**
+## Phase Overview
 
-## **PHASE 1 — Repository Bootstrap & Project Skeleton**
+| Phase | Description | Status |
+|-------|-------------|--------|
+| 1 | Repository Bootstrap & Project Skeleton | ✅ Complete |
+| 2 | Cron Adapter Layer | ✅ Complete |
+| 3 | Domain Model Layer | ✅ Complete |
+| 4 | MCP Interface Layer (Tools) | 🔲 Not Started |
+| 5 | Safety Features | 🔲 Not Started |
+| 6 | Testing Suite | 🔲 Not Started |
+| 7 | MVP Completion | 🔲 Not Started |
+| 8 | Extended Features | 🔲 Future |
 
-### **1. Initialize Repository**
+---
 
-* Create a new repo `cron-mcp` (default branch `master` per your instruction).
-* Use Node.js for the MCP server (best integration ecosystem, strong cron parsing libs).
-* Project structure:
+## PHASE 1 — Repository Bootstrap & Project Skeleton ✅
+
+### Completed
+
+- [x] Initialize repository with `master` branch
+- [x] Node.js/TypeScript project setup (ESM modules)
+- [x] Directory structure created
+- [x] Dependencies installed:
+  - `@modelcontextprotocol/sdk` — MCP server framework
+  - `cron-parser` — Cron expression parsing/validation
+  - `later` — Natural language schedule parsing
+  - `execa` — Safe shell execution
+  - `uuid` — Job ID generation
+  - `yaml` — Configuration file support
+- [x] TypeScript configuration (`tsconfig.json`)
+- [x] ESLint configuration (`.eslintrc.json`)
+- [x] Systemd service file (`systemd/cron-mcp.service`)
+
+### Project Structure
 
 ```
 cron-mcp/
-  src/
-    adapter/
-      crontabReader.ts
-      crontabWriter.ts
-    domain/
-      cronParser.ts
-      cronSerializer.ts
-      cronJobModel.ts
-      cronValidator.ts
-      jobMetadata.ts
-    mcp/
-      server.ts
-      tools/
-        listJobs.ts
-        createOrUpdate.ts
-        disable.ts
-        enable.ts
-        delete.ts
-        explainSchedule.ts
-        nlToCron.ts
-    util/
-      shell.ts
-      diff.ts
-      backup.ts
-  test/
-  package.json
-  README.md
-  systemd/
-    cron-mcp.service
-```
-
-### **2. Choose Libraries**
-
-These are strong picks:
-
-| Purpose                 | Library                               |
-| ----------------------- | ------------------------------------- |
-| Cron parsing/validation | `cron-parser`                         |
-| Natural-language → cron | `later.js`, plus fallback LLM support |
-| Safe shell execution    | `execa`                               |
-| MCP server framework    | `@modelcontextprotocol/sdk`           |
-
-### **3. Implement a shell wrapper utility**
-
-`src/util/shell.ts`:
-
-* `run(cmd: string, args: string[])`
-* Capture stdout/stderr
-* Always sanitize environment
-* Enforce localhost-only behavior
-
-This becomes the boundary between MCP and the OS.
-
----
-
-# 🧱 **PHASE 2 — Cron Adapter Layer**
-
-This is the layer that interacts with actual `crontab(1)`.
-
-### **4. Implement `crontabReader.ts`**
-
-Responsibilities:
-
-* Execute `crontab -l`
-* Return raw crontab text
-* If no crontab exists, return empty string
-
-Detailed steps:
-
-1. Call shell wrapper: `run("crontab", ["-l"])`.
-2. If exit code ≠ 0 and stderr includes “no crontab for”, treat as empty.
-3. Split text into lines, preserve whitespace.
-
-### **5. Implement `crontabWriter.ts`**
-
-Responsibilities:
-
-* Accept final serialized crontab text
-* Write via `crontab -`
-* Create backup before writing
-
-Steps:
-
-1. Write backup to `/var/backups/cronmcp-<timestamp>.bak`.
-2. Pipe new contents into `crontab -`.
-
-### **6. Adapter must *never* try to interpret cron**
-
-It moves **raw text in/out**, not semantics.
-
----
-
-# 🧩 **PHASE 3 — Domain Model Layer**
-
-This is the “heart” of the project.
-
-### **7. Implement `cronJobModel.ts`**
-
-Define the canonical `CronJob` type exactly as in the spec.
-
-### **8. Implement `jobMetadata.ts`**
-
-Parse metadata blocks:
-
-```
-# cronmcp:id=xxxx
-# cronmcp:desc=...
-<schedule> <command>
-```
-
-Capabilities:
-
-* Extract metadata from comment lines
-* Write metadata back out
-* Detect unknown (foreign) entries
-* Maintain stable IDs (e.g., UUIDv4 or ULIDs)
-
-### **9. Implement `cronParser.ts`**
-
-Input:
-
-* Raw crontab lines array
-
-Output:
-
-* Array of `CronJob` entries
-
-Algorithm:
-
-1. Walk line-by-line.
-2. When encountering metadata comments, accumulate them.
-3. When encountering a cron entry, bind it with the accumulated metadata.
-4. On blank/comment lines without metadata, treat as foreign or noise.
-5. Mark job as disabled if command line begins with `#`.
-
-Important detail:
-
-* Preserve `rawLines` so we can maintain exact formatting.
-
-### **10. Implement `cronValidator.ts`**
-
-Capabilities:
-
-* Validate cron expression using `cron-parser.parseExpression()`.
-* Validate command path:
-
-  * Check allowed prefixes
-  * Verify file exists with `fs.stat`
-  * Verify executable bit
-* Validate uniqueness (script duplicates)
-
-### **11. Implement `cronSerializer.ts`**
-
-Responsibilities:
-
-* Convert array of `CronJob` objects → chronologically serialized crontab text.
-* Emit metadata lines exactly:
-
-  ```
-  # cronmcp:id=...
-  # cronmcp:desc=...
-  ```
-* Emit command line:
-
-  * Enabled: `* * * * * command ...`
-  * Disabled: `# * * * * * command ...`
-
-**Must preserve foreign entries** unchanged and in place.
-
----
-
-# 🧨 **PHASE 4 — MCP Interface Layer**
-
-Each MCP tool maps cleanly to a domain operation.
-
-## **Tool 1 — list_jobs**
-
-Implementation details:
-
-* Load crontab
-* Parse into CronJobs
-* For each:
-
-  * Compute natural-language schedule summary
-* Return sorted output:
-
-  * enabled/disabled
-  * managed/foreign
-
-## **Tool 2 — create_or_update_job**
-
-Steps:
-
-1. Parse NL schedule → cron (if needed)
-2. Validate
-3. Load all jobs
-4. Look for existing job matching same command path:
-
-   * If found → return a structured "conflict" response
-5. Create metadata ID
-6. Add entry
-7. Serialize + write
-
-Return job details.
-
-## **Tool 3 — disable_job**
-
-* Locate by ID or command
-* Mark `enabled = false`
-* Serialize + write
-
-## **Tool 4 — enable_job**
-
-Inverse of above.
-
-## **Tool 5 — delete_job**
-
-* Remove metadata block + line
-* Serialize + write
-
-## **Tool 6 — explain_schedule**
-
-* Parse cron → human-readable summary
-* Use `cron-parser` + custom logic
-
-## **Tool 7 — nl_to_cron**
-
-Natural-language schedule considerations:
-
-* Use `later.parse.text` as first-pass
-* Fallback to small rules-engine for common patterns
-* Reserve optional LLM fallback for edge cases
-
-Return canonical cron expression.
-
----
-
-# 🧬 **PHASE 5 — Safety Features**
-
-### **12. Safe-diff**
-
-Implement a diff display for human confirmations.
-
-### **13. Backups**
-
-Use timestamped files:
-
-```
-/var/backups/cronmcp/<YYYYMMDD-HHMMSS>.bak
-```
-
-### **14. Allow-list enforcement**
-
-Add config file:
-
-`/etc/cronmcp/config.yaml`:
-
-```yaml
-allowedCommandPrefixes:
-  - /opt/app
-  - /usr/local/bin
-```
-
-### **15. systemd service**
-
-`systemd/cron-mcp.service`:
-
-```
-[Unit]
-Description=Cron MCP Server
-After=network.target
-
-[Service]
-ExecStart=/usr/bin/node /opt/cron-mcp/dist/mcp/server.js
-User=cronmcp
-Group=cronmcp
-Restart=always
-
-[Install]
-WantedBy=multi-user.target
+├── src/
+│   ├── adapter/
+│   │   ├── crontabReader.ts
+│   │   ├── crontabWriter.ts
+│   │   └── index.ts
+│   ├── domain/
+│   │   ├── cronJobModel.ts
+│   │   ├── cronParser.ts
+│   │   ├── cronSerializer.ts
+│   │   ├── cronValidator.ts
+│   │   ├── jobMetadata.ts
+│   │   └── index.ts
+│   ├── mcp/
+│   │   ├── server.ts
+│   │   └── tools/
+│   │       └── index.ts
+│   ├── util/
+│   │   ├── shell.ts
+│   │   ├── backup.ts
+│   │   ├── diff.ts
+│   │   └── index.ts
+│   └── index.ts
+├── dist/
+├── test/
+├── systemd/
+├── package.json
+├── tsconfig.json
+└── INSTALL.md
 ```
 
 ---
 
-# 🧱 **PHASE 6 — Testing Suite**
+## PHASE 2 — Cron Adapter Layer ✅
 
-### **16. Unit tests**
+### Completed
 
-* Parsing cron + metadata
-* Serializing round-trip stability
-* Natural-language schedule parsing
-* Duplicate detection
-* Invalid schedule rejection
+- [x] `src/adapter/crontabReader.ts`
+  - `readCrontab()` — Execute `crontab -l`, return lines array
+  - `readCrontabForUser(user)` — Read another user's crontab
+  - Handle "no crontab for user" gracefully (return empty array)
 
-### **17. Integration tests**
+- [x] `src/adapter/crontabWriter.ts`
+  - `writeCrontab(lines, options)` — Write via `crontab -`
+  - `writeCrontabForUser(user, lines, options)` — Write for specific user
+  - `removeCrontab(options)` — Remove crontab entirely
+  - Automatic backup before every write
 
-* Spawn a temporary “fake crontab” using a stub binary
-* Verify writing/reading correctness
+- [x] `src/util/shell.ts`
+  - `runShell(cmd, args, opts)` — Safe command execution via `execa`
+  - Stdin piping support for `crontab -`
+  - Consistent locale (`LC_ALL=C`)
 
----
-
-# 🎯 **PHASE 7 — MVP Completion Criteria**
-
-The MVP is done when:
-
-* ✔ MCP server runs on localhost
-* ✔ All tools implemented
-* ✔ Metadata model stable
-* ✔ Foreign entries preserved 100%
-* ✔ Natural-language scheduling succeeds for at least 90% of common patterns
-* ✔ Deployment script functional
-* ✔ Diff + backup system works
+- [x] `src/util/backup.ts`
+  - `writeBackup(content)` — Timestamped backup files
+  - `listBackups()` — List available backups
+  - `readBackup(path)` — Restore from backup
+  - `pruneBackups(keepCount)` — Clean old backups
+  - Default location: `~/.cronmcp/backups/`
 
 ---
 
-# 📡 **PHASE 8 — Extended Features (Post-MVP)**
+## PHASE 3 — Domain Model Layer ✅
 
-1. Multi-server orchestration (SSH)
+### Completed
+
+- [x] `src/domain/cronJobModel.ts`
+  - `CronJob` type with id, schedule, command, description, enabled, source, rawLines
+  - `ParsedCrontab` type for full crontab representation
+  - `JobConflict`, `JobInput`, `JobOperationResult` types
+
+- [x] `src/domain/jobMetadata.ts`
+  - Parse `# cronmcp:id=xxx` and `# cronmcp:desc=xxx` comments
+  - Serialize metadata back to comment lines
+  - `generateJobId()` — Short UUID generation
+  - `createNewMetadata()`, `updateMetadata()` helpers
+
+- [x] `src/domain/cronParser.ts`
+  - `parseCrontab(lines)` → `ParsedCrontab`
+  - Handle enabled and disabled (commented) cron entries
+  - Detect managed vs foreign jobs
+  - Preserve environment variables
+  - Track unparsed lines for safety
+
+- [x] `src/domain/cronSerializer.ts`
+  - `serializeCrontab(parsed)` → lines array
+  - `serializeJob(job)` — Single job to lines
+  - Preserve foreign entries unchanged
+  - Proper metadata comment formatting
+
+- [x] `src/domain/cronValidator.ts`
+  - `validateCronExpression(expr)` — Via cron-parser
+  - `validateCommandPath(cmd, allowedPrefixes)` — Allow-list check
+  - `validateCommandExists(cmd)` — File exists + executable
+  - `findDuplicatesByCommand()` — Duplicate detection
+  - `validateNewJob()` — Comprehensive validation
+
+---
+
+## PHASE 4 — MCP Interface Layer 🔲
+
+### To Implement
+
+Each tool maps to domain operations:
+
+#### Tool 1: `cron_list_jobs`
+- Load crontab via adapter
+- Parse into CronJob array
+- Generate human-readable schedule summaries
+- Return sorted by: enabled/disabled, managed/foreign
+
+#### Tool 2: `cron_create_or_update_job`
+- Accept schedule (cron or natural language) + command + description
+- Convert NL to cron if needed
+- Validate expression and command
+- Check for duplicates → return conflict if found
+- Create new job with metadata
+- Serialize and write
+
+#### Tool 3: `cron_disable_job`
+- Find job by ID or command
+- Set `enabled = false`
+- Serialize and write (comments out the line)
+
+#### Tool 4: `cron_enable_job`
+- Find job by ID or command
+- Set `enabled = true`
+- Serialize and write (uncomments the line)
+
+#### Tool 5: `cron_delete_job`
+- Find job by ID or command
+- Remove from jobs array
+- Serialize and write
+
+#### Tool 6: `cron_explain_schedule`
+- Parse cron expression
+- Generate human-readable description
+- Example: `"0 14 * * 1"` → `"Every Monday at 2:00 PM"`
+
+#### Tool 7: `cron_nl_to_cron`
+- Parse natural language via `later.parse.text()`
+- Convert to standard 5-field cron expression
+- Handle common patterns:
+  - "every Monday at 2pm"
+  - "daily at midnight"
+  - "every 15 minutes"
+  - "first day of the month"
+
+---
+
+## PHASE 5 — Safety Features 🔲
+
+### To Implement
+
+- [ ] `src/util/diff.ts` — Enhanced diff display for confirmations
+- [ ] Configuration file support (`~/.cronmcp/config.yaml`)
+  - `allowedCommandPrefixes`
+  - `backupDir`
+  - `maxBackups`
+- [ ] Structured error responses for all failure modes
+- [ ] Dry-run mode for testing changes
+
+---
+
+## PHASE 6 — Testing Suite 🔲
+
+### To Implement
+
+- [ ] Unit tests for parser (various crontab formats)
+- [ ] Unit tests for serializer (round-trip stability)
+- [ ] Unit tests for validator
+- [ ] Unit tests for metadata handling
+- [ ] Integration tests with mock crontab binary
+- [ ] MCP tool response format tests
+
+---
+
+## PHASE 7 — MVP Completion Criteria 🔲
+
+MVP is complete when:
+
+- [ ] MCP server runs and connects via stdio
+- [ ] All 7 tools implemented and functional
+- [ ] Metadata model stable (IDs persist across edits)
+- [ ] Foreign entries preserved 100%
+- [ ] Natural-language scheduling works for common patterns
+- [ ] Backup system functional
+- [ ] Basic error handling in place
+
+---
+
+## PHASE 8 — Extended Features (Post-MVP) 🔲
+
+Future enhancements:
+
+1. Multi-server orchestration via SSH
 2. Global cron inventory dashboard
-3. Job execution logs (journalctl integration)
-4. Secret injection for commands
+3. Job execution log integration (journalctl)
+4. Secret/environment variable injection
 5. Auto-repair suggestions for failed jobs
-6. Cron sandbox testing (“dry-run execution”)
+6. Dry-run/sandbox execution testing
+7. Cron expression builder UI
+8. Job dependency chains
 
 ---
 
-If you'd like, the next step is:
+## Quick Reference
 
-### ✅ Generate the actual **initial project scaffold (file structure + starter code)**
+### npm Scripts
 
-or
+```bash
+npm run build    # Compile TypeScript
+npm start        # Run the server
+npm run dev      # Build + run
+npm run lint     # ESLint check
+npm run clean    # Remove dist/
+```
 
-### ✅ Write the **MCP tool definitions (JSON schema)** for each operation
+### Key Files
 
-or
-
-### ✅ Implement the **parsing + metadata system** first (the hardest part)
-
-Tell me which path you want to take next, and I’ll produce the exact code.
+| File | Purpose |
+|------|---------|
+| `src/index.ts` | Entry point |
+| `src/mcp/server.ts` | MCP server setup |
+| `src/domain/cronParser.ts` | Crontab parsing logic |
+| `src/domain/cronSerializer.ts` | Crontab serialization |
+| `src/adapter/crontabReader.ts` | Read from system |
+| `src/adapter/crontabWriter.ts` | Write to system |
