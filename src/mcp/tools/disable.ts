@@ -18,12 +18,16 @@ import {
  * Input schema for disable_job
  */
 export const disableJobSchema = z.object({
+  /** Optional crontab user (e.g. "root"). Requires the server process to have permission. */
+  user: z.string().min(1).optional(),
   /** Job ID to disable */
   jobId: z.string().min(1).optional(),
   /** Command to match (must resolve to exactly one job) */
   command: z.string().min(1).optional(),
   /** If true, compute diff + safety but do not write */
   dryRun: z.boolean().optional().default(false),
+  /** Dangerous: allow modifying foreign jobs (not created/managed by cronmcp). */
+  allowForeignJobs: z.boolean().optional().default(false),
 }).refine(
   (v) => (v.jobId ? 1 : 0) + (v.command ? 1 : 0) === 1,
   { message: "Provide exactly one of jobId or command" }
@@ -35,13 +39,13 @@ export type DisableJobInput = z.infer<typeof disableJobSchema>;
  * Disable a cron job by commenting it out
  */
 export async function disableJob(input: DisableJobInput): Promise<MutationResponse> {
-  const { jobId, command, dryRun } = input;
+  const { user, jobId, command, dryRun, allowForeignJobs } = input;
   
   // Load safety config
   const cfg = await loadSafetyConfig();
   
   // Load crontab
-  const snapshot = await readCrontab();
+  const snapshot = await readCrontab({ user });
   if (snapshot.source === "error") {
     return {
       status: "blocked",
@@ -79,7 +83,7 @@ export async function disableJob(input: DisableJobInput): Promise<MutationRespon
   // Manual Scope Check
   // We don't pass the job to SafetyEngine because we want to allow disabling
   // unsafe jobs (e.g. forbidden commands), but we MUST still enforce scope.
-  const scopeReport = scopeValidator.validateJobModification(job, cfg.scope);
+  const scopeReport = scopeValidator.validateJobModification(job, cfg.scope, { allowForeignJobs });
   if (!scopeReport.canProceed) {
     return {
       status: "blocked",
@@ -104,7 +108,7 @@ export async function disableJob(input: DisableJobInput): Promise<MutationRespon
   };
   
   const plan = await safetyEngine.planApply(ctx, cfg);
-  const result = await safetyEngine.execute(plan, afterCrontab, cfg, { dryRun });
+  const result = await safetyEngine.execute(plan, afterCrontab, cfg, { dryRun, user });
   
   if (result.status === "applied" || result.status === "planned") {
     result.job = job;

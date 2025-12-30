@@ -140,6 +140,21 @@ Rules:
 - The tool input must include **exactly one** of `jobId` or `command`.
 - When using `command`, it must resolve to **exactly one** job; otherwise the tool returns `blocked`.
 
+## Operating On Root (or other users)
+
+All crontab-interacting tools accept an optional `user` parameter. Example: `"user": "root"`.
+
+Important:
+- Reading/writing `root` requires the cron-mcp process to have permission (run as root, or run with passwordless sudo / appropriate privileges).
+- MCP tools cannot do interactive sudo password prompting.
+
+## Foreign Job Modification (dangerous)
+
+By default, cron-mcp refuses to modify jobs that were not created/managed by cron-mcp (`source: "foreign"`).
+
+For advanced use (including many root-crontab workflows), mutating tools accept `allowForeignJobs: true` to explicitly opt in.
+This is high risk and should only be enabled in trusted environments.
+
 ## Tools
 
 The server registers exactly these 7 tools.
@@ -151,6 +166,7 @@ The server registers exactly these 7 tools.
 Input:
 ```ts
 {
+  user?: string;
   enabled?: boolean;
   source?: "managed" | "foreign";
 }
@@ -176,11 +192,13 @@ ToolEnvelope<{ jobs: Array<{
 Input:
 ```ts
 {
+  user?: string;
   command: string;
   schedule: string;      // cron expression OR natural language
   description?: string;
   forceUpdate?: boolean; // default false
   dryRun?: boolean;      // default false
+  allowForeignJobs?: boolean; // default false (DANGEROUS)
 }
 ```
 
@@ -199,9 +217,11 @@ Output:
 Input:
 ```ts
 {
+  user?: string;
   jobId?: string;
   command?: string;
   dryRun?: boolean; // default false
+  allowForeignJobs?: boolean; // default false (DANGEROUS)
 }
 ```
 
@@ -214,9 +234,11 @@ Output: `ToolEnvelope<MutationResponse>`
 Input:
 ```ts
 {
+  user?: string;
   jobId?: string;
   command?: string;
   dryRun?: boolean; // default false
+  allowForeignJobs?: boolean; // default false (DANGEROUS)
 }
 ```
 
@@ -229,9 +251,11 @@ Output: `ToolEnvelope<MutationResponse>`
 Input:
 ```ts
 {
+  user?: string;
   jobId?: string;
   command?: string;
   dryRun?: boolean; // default false
+  allowForeignJobs?: boolean; // default false (DANGEROUS)
 }
 ```
 

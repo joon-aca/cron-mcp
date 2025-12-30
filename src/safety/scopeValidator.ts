@@ -19,13 +19,22 @@ export interface ScopeValidator {
   /**
    * Validate that we are allowed to modify this specific job
    */
-  validateJobModification(job: CronJob, cfg: ScopeConfig): SafetyReport;
+  validateJobModification(
+    job: CronJob,
+    cfg: ScopeConfig,
+    options?: { allowForeignJobs?: boolean }
+  ): SafetyReport;
 }
 
 export const scopeValidator: ScopeValidator = {
-  validateJobModification(job: CronJob, cfg: ScopeConfig): SafetyReport {
+  validateJobModification(job: CronJob, cfg: ScopeConfig, options: { allowForeignJobs?: boolean } = {}): SafetyReport {
     // If scope enforcement is disabled, everything is allowed
     if (!cfg.enforceScope) {
+      return createEmptySafetyReport();
+    }
+
+    // Explicit opt-in: allow modifying foreign jobs (high risk).
+    if (options.allowForeignJobs === true) {
       return createEmptySafetyReport();
     }
 

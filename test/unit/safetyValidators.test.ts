@@ -103,6 +103,13 @@ describe("scopeValidator", () => {
     assert.ok(report.issues.some(i => i.code === "foreign_job_modification"));
   });
 
+  it("allows modification of foreign jobs when explicitly allowed", () => {
+    const cfg: ScopeConfig = { mode: "user", enforceScope: true };
+    const report = scopeValidator.validateJobModification(foreignJob, cfg, { allowForeignJobs: true });
+    assert.strictEqual(report.canProceed, true);
+    assert.deepStrictEqual(report.issues, []);
+  });
+
   it("allows modification when enforceScope is disabled", () => {
     const cfg: ScopeConfig = { mode: "user", enforceScope: false };
     const report = scopeValidator.validateJobModification(foreignJob, cfg);

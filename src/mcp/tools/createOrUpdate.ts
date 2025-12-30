@@ -17,6 +17,7 @@ import {
 import { 
   loadSafetyConfig, 
   safetyEngine, 
+  scopeValidator,
   type MutationResponse,
   createSafetyIssue,
   createEmptySafetyReport
@@ -26,6 +27,8 @@ import {
  * Input schema for create_or_update_job
  */
 export const createOrUpdateSchema = z.object({
+  /** Optional crontab user (e.g. "root"). Requires the server process to have permission. */
+  user: z.string().min(1).optional(),
   /** Command to execute */
   command: z.string().min(1),
   /** Schedule - cron expression OR natural language */
@@ -36,6 +39,8 @@ export const createOrUpdateSchema = z.object({
   forceUpdate: z.boolean().optional().default(false),
   /** If true, compute diff + safety but do not write */
   dryRun: z.boolean().optional().default(false),
+  /** Dangerous: allow modifying foreign jobs (not created/managed by cronmcp). */
+  allowForeignJobs: z.boolean().optional().default(false),
 });
 
 export type CreateOrUpdateInput = z.infer<typeof createOrUpdateSchema>;
@@ -44,7 +49,7 @@ export type CreateOrUpdateInput = z.infer<typeof createOrUpdateSchema>;
  * Create a new cron job or update existing
  */
 export async function createOrUpdateJob(input: CreateOrUpdateInput): Promise<MutationResponse> {
-  const { command, schedule, description, forceUpdate, dryRun } = input;
+  const { user, command, schedule, description, forceUpdate, dryRun, allowForeignJobs } = input;
   
   // Load safety config
   const cfg = await loadSafetyConfig();
@@ -83,7 +88,7 @@ export async function createOrUpdateJob(input: CreateOrUpdateInput): Promise<Mut
   }
   
   // 3. Load current crontab
-  const snapshot = await readCrontab();
+  const snapshot = await readCrontab({ user });
   if (snapshot.source === "error") {
     return {
       status: "blocked",
@@ -168,7 +173,21 @@ export async function createOrUpdateJob(input: CreateOrUpdateInput): Promise<Mut
   };
   
   const plan = await safetyEngine.planApply(ctx, cfg);
-  const result = await safetyEngine.execute(plan, afterCrontab, cfg, { dryRun });
+  // If the update targets a foreign job, allowForeignJobs must be explicitly enabled.
+  // (Scope enforcement can also be disabled via config.)
+  if (resultJob.source === "foreign") {
+    const scopeReport = scopeValidator.validateJobModification(resultJob, cfg.scope, { allowForeignJobs });
+    if (!scopeReport.canProceed) {
+      return {
+        status: "blocked",
+        diff: plan.diff,
+        safety: scopeReport,
+        dryRun: dryRun || undefined,
+      };
+    }
+  }
+
+  const result = await safetyEngine.execute(plan, afterCrontab, cfg, { dryRun, user });
   
   // Attach the job object to the result if successful
   if (result.status === "applied" || result.status === "planned") {

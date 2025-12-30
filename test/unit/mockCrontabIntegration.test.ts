@@ -165,11 +165,13 @@ describe("mock crontab integration", () => {
     await withMockCrontab(initial, async ({ stateFile }) => {
       // Create
       const createRes = await createOrUpdateJob({
+        user: "root",
         command: "/opt/app/run.sh",
         schedule: "every hour",
         description: "hello",
         forceUpdate: false,
         dryRun: false,
+        allowForeignJobs: true,
       });
       assert.strictEqual(createRes.status, "applied");
       assert.ok(createRes.job);
@@ -182,18 +184,21 @@ describe("mock crontab integration", () => {
       assert.ok(listed1.jobs.some(j => j.source === "managed" && j.command === "/opt/app/run.sh"));
 
       // Disable by command
-      const disableRes = await disableJob({ command: "/opt/app/run.sh", dryRun: false });
+      const disableRes = await disableJob({ user: "root", command: "/opt/app/run.sh", dryRun: false, allowForeignJobs: true });
+      // Disable/enable/delete should all be able to target root when requested
+      // (Actual permission depends on how cron-mcp is launched.)
+      // For the mock crontab binary, this is always allowed.
       assert.ok(disableRes.status === "applied" || disableRes.status === "planned" || disableRes.status === "no-op");
 
       const listed2 = await listJobs({ enabled: false, source: "managed" });
       assert.ok(listed2.jobs.some(j => j.command === "/opt/app/run.sh"));
 
       // Enable by jobId
-      const enableRes = await enableJob({ jobId, dryRun: false });
+      const enableRes = await enableJob({ user: "root", jobId, dryRun: false, allowForeignJobs: true });
       assert.ok(enableRes.status === "applied" || enableRes.status === "planned" || enableRes.status === "no-op");
 
       // Delete by jobId
-      const delRes = await deleteJob({ jobId, dryRun: false });
+      const delRes = await deleteJob({ user: "root", jobId, dryRun: false, allowForeignJobs: true });
       assert.ok(delRes.status === "applied" || delRes.status === "planned" || delRes.status === "no-op");
 
       const finalJobs = await listJobs({});
@@ -211,10 +216,12 @@ describe("mock crontab integration", () => {
       await assert.rejects(() => fs.readFile(stateFile, "utf8"));
 
       const res = await createOrUpdateJob({
+        user: "root",
         command: "/opt/app/run.sh",
         schedule: "every hour",
         forceUpdate: false,
         dryRun: true,
+        allowForeignJobs: true,
       });
 
       assert.strictEqual(res.status, "planned");

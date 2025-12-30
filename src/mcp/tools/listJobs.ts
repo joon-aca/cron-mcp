@@ -10,6 +10,8 @@ import { parseCrontab, summarizeCron, type CronJob } from "../../domain/index.js
  * Input schema for list_jobs (no required inputs)
  */
 export const listJobsSchema = z.object({
+  /** Optional crontab user (e.g. "root"). Requires the server process to have permission. */
+  user: z.string().min(1).optional(),
   /** Filter by enabled status */
   enabled: z.boolean().optional(),
   /** Filter by source (managed/foreign) */
@@ -35,7 +37,7 @@ export interface JobInfo {
  * List all cron jobs
  */
 export async function listJobs(input: ListJobsInput = {}): Promise<{ jobs: JobInfo[] }> {
-  const snapshot = await readCrontab();
+  const snapshot = await readCrontab({ user: input.user });
   
   if (snapshot.source === "error") {
     throw new Error(`Failed to read crontab: ${snapshot.error}`);

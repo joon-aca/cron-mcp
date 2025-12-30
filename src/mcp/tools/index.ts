@@ -32,6 +32,7 @@ export function registerTools(server: McpServer): void {
     "cron_list_jobs",
     "List all cron jobs (managed and foreign) with human-readable schedule summaries",
     {
+      user: z.string().optional().describe("Optional crontab user (e.g. 'root'). Requires server permission."),
       enabled: z.boolean().optional().describe("Filter by enabled status"),
       source: z.enum(["managed", "foreign"]).optional().describe("Filter by source type"),
     },
@@ -52,11 +53,13 @@ export function registerTools(server: McpServer): void {
     "cron_create_or_update_job",
     "Create a new cron job or update an existing one if the command already exists",
     {
+      user: z.string().optional().describe("Optional crontab user (e.g. 'root'). Requires server permission."),
       command: z.string().describe("The command to execute"),
       schedule: z.string().describe("Cron expression (e.g., '0 2 * * 1') or natural language (e.g., 'every Monday at 2am')"),
       description: z.string().optional().describe("Human-readable description of what this job does"),
       forceUpdate: z.boolean().optional().describe("If true, update existing job with same command instead of returning conflict"),
       dryRun: z.boolean().optional().describe("If true, compute diff + safety report but do not write"),
+      allowForeignJobs: z.boolean().optional().describe("DANGEROUS: allow modifying foreign jobs (not created/managed by cronmcp)."),
     },
     async (args) => {
       try {
@@ -81,9 +84,11 @@ export function registerTools(server: McpServer): void {
     "cron_disable_job",
     "Disable (comment out) a cron job without removing it",
     {
+      user: z.string().optional().describe("Optional crontab user (e.g. 'root'). Requires server permission."),
       jobId: z.string().optional().describe("The ID of the job to disable"),
       command: z.string().optional().describe("The command to match (must resolve to exactly one job)"),
       dryRun: z.boolean().optional().describe("If true, compute diff + safety report but do not write"),
+      allowForeignJobs: z.boolean().optional().describe("DANGEROUS: allow modifying foreign jobs (not created/managed by cronmcp)."),
     },
     async (args) => {
       try {
@@ -108,9 +113,11 @@ export function registerTools(server: McpServer): void {
     "cron_enable_job",
     "Enable a previously-disabled cron job",
     {
+      user: z.string().optional().describe("Optional crontab user (e.g. 'root'). Requires server permission."),
       jobId: z.string().optional().describe("The ID of the job to enable"),
       command: z.string().optional().describe("The command to match (must resolve to exactly one job)"),
       dryRun: z.boolean().optional().describe("If true, compute diff + safety report but do not write"),
+      allowForeignJobs: z.boolean().optional().describe("DANGEROUS: allow modifying foreign jobs (not created/managed by cronmcp)."),
     },
     async (args) => {
       try {
@@ -135,9 +142,11 @@ export function registerTools(server: McpServer): void {
     "cron_delete_job",
     "Remove a cron job entirely from the crontab",
     {
+      user: z.string().optional().describe("Optional crontab user (e.g. 'root'). Requires server permission."),
       jobId: z.string().optional().describe("The ID of the job to delete"),
       command: z.string().optional().describe("The command to match (must resolve to exactly one job)"),
       dryRun: z.boolean().optional().describe("If true, compute diff + safety report but do not write"),
+      allowForeignJobs: z.boolean().optional().describe("DANGEROUS: allow modifying foreign jobs (not created/managed by cronmcp)."),
     },
     async (args) => {
       try {

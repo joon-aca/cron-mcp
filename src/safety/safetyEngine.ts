@@ -35,7 +35,7 @@ export interface SafetyEngine {
     plan: ApplyPlan,
     afterCrontab: string,
     cfg: SafetyConfig,
-    options?: { dryRun?: boolean }
+    options?: { dryRun?: boolean; user?: string }
   ): Promise<MutationResponse>;
 }
 
@@ -76,9 +76,10 @@ export const safetyEngine: SafetyEngine = {
     plan: ApplyPlan,
     afterCrontab: string,
     cfg: SafetyConfig,
-    options: { dryRun?: boolean } = {}
+    options: { dryRun?: boolean; user?: string } = {}
   ): Promise<MutationResponse> {
     const dryRun = options.dryRun === true;
+    const user = options.user;
 
     // 1. Refuse if blocked by safety
     if (!plan.safety.canProceed) {
@@ -135,7 +136,7 @@ export const safetyEngine: SafetyEngine = {
     try {
       // We skip the internal backup of writeCrontab because we just did it manually
       // (and we backed up the OLD content, whereas writeCrontab backs up NEW)
-      await writeCrontab(afterCrontab, { skipBackup: true });
+      await writeCrontab(afterCrontab, { skipBackup: true, user });
     } catch (error: any) {
       const issues = [...plan.safety.issues];
       issues.push({
