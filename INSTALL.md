@@ -10,7 +10,7 @@
 
 ```bash
 # Clone repository
-git clone https://github.com/yourusername/cron-mcp.git
+git clone https://github.com/joon-aca/cron-mcp.git
 cd cron-mcp
 
 # Install dependencies

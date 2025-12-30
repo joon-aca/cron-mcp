@@ -18,7 +18,7 @@ Instead of manually editing crontab files, describe your scheduling intentions i
 
 ```bash
 # Clone the repository
-git clone https://github.com/yourusername/cron-mcp.git
+git clone https://github.com/joon-aca/cron-mcp.git
 cd cron-mcp
 
 # Install dependencies
@@ -30,6 +30,12 @@ npm run build
 # Run
 npm start
 ```
+
+For a step-by-step “recipe” setup, see QUICKSTART.md.
+
+## Quickstart
+
+For a simple recipe (build → connect → dry-run → apply), see QUICKSTART.md.
 
 ## Requirements
 
