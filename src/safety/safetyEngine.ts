@@ -31,7 +31,12 @@ export interface SafetyEngine {
    * Execute the plan if safety checks pass.
    * Handles backup and atomic write.
    */
-  execute(plan: ApplyPlan, afterCrontab: string, cfg: SafetyConfig): Promise<MutationResponse>;
+  execute(
+    plan: ApplyPlan,
+    afterCrontab: string,
+    cfg: SafetyConfig,
+    options?: { dryRun?: boolean }
+  ): Promise<MutationResponse>;
 }
 
 export const safetyEngine: SafetyEngine = {
@@ -70,12 +75,16 @@ export const safetyEngine: SafetyEngine = {
   async execute(
     plan: ApplyPlan,
     afterCrontab: string,
-    cfg: SafetyConfig
+    cfg: SafetyConfig,
+    options: { dryRun?: boolean } = {}
   ): Promise<MutationResponse> {
+    const dryRun = options.dryRun === true;
+
     // 1. Refuse if blocked by safety
     if (!plan.safety.canProceed) {
       return {
         status: "blocked",
+        dryRun: dryRun || undefined,
         diff: plan.diff,
         safety: plan.safety,
       };
@@ -85,6 +94,17 @@ export const safetyEngine: SafetyEngine = {
     if (plan.diff.isNoop) {
       return {
         status: "no-op",
+        dryRun: dryRun || undefined,
+        diff: plan.diff,
+        safety: plan.safety,
+      };
+    }
+
+    // 2.5 Dry-run: return planned change without writing
+    if (dryRun) {
+      return {
+        status: "planned",
+        dryRun: true,
         diff: plan.diff,
         safety: plan.safety,
       };
@@ -105,6 +125,7 @@ export const safetyEngine: SafetyEngine = {
 
       return {
         status: "blocked",
+        dryRun: dryRun || undefined,
         diff: plan.diff,
         safety: { issues, canProceed: false },
       };
@@ -126,6 +147,7 @@ export const safetyEngine: SafetyEngine = {
 
       return {
         status: "blocked",
+        dryRun: dryRun || undefined,
         diff: plan.diff,
         safety: { issues, canProceed: false },
         backupPath: backup.path, // Return backup path so user knows we saved state
@@ -135,6 +157,7 @@ export const safetyEngine: SafetyEngine = {
     // 5. Success
     return {
       status: "applied",
+      dryRun: dryRun || undefined,
       diff: plan.diff,
       safety: plan.safety,
       backupPath: backup.path,

@@ -51,6 +51,10 @@ Add to your MCP client configuration (e.g., Claude Desktop `claude_desktop_confi
 }
 ```
 
+## Wrapper/API Contract
+
+If you’re building an application wrapper around cron-mcp’s MCP tools, see MCP_API.md.
+
 ## Project Structure
 
 ```
@@ -125,6 +129,31 @@ type CronJob = {
 - **Automatic backups** — stored before every write (`~/.cronmcp/backups/`)
 - **Atomic writes** — uses `crontab -` for safe updates
 
+### Configuration
+
+Cron MCP reads safety configuration from disk (YAML preferred; JSON also supported).
+
+Paths are tried in order:
+
+1. `~/.cronmcp/config.yaml`
+2. `~/.cronmcp/config.yml`
+3. `~/.cronmcp/config.json`
+4. `/etc/cronmcp/config.yaml`
+5. `/etc/cronmcp/config.yml`
+6. `/etc/cronmcp/config.json`
+
+Example `~/.cronmcp/config.yaml`:
+
+```yaml
+command:
+  enforceAllowlist: true
+  allowedCommandPrefixes:
+    - /opt/app
+backup:
+  enabled: true
+  directory: ~/.cronmcp/backups
+```
+
 ## Development
 
 ```bash
@@ -138,7 +167,7 @@ npm run clean    # Remove dist/
 ## MCP Tools
 
 | Tool | Description |
-|------|-------------|
+| ---- | ----------- |
 | `cron_list_jobs` | List all cron jobs with schedule summaries |
 | `cron_create_or_update_job` | Create new job or update existing |
 | `cron_disable_job` | Disable a job (comment out) |

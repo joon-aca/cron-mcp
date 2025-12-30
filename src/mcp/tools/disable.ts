@@ -4,7 +4,7 @@
 
 import { z } from "zod";
 import { readCrontab } from "../../adapter/index.js";
-import { parseCrontab, serializeCrontab, findJobById } from "../../domain/index.js";
+import { parseCrontab, serializeCrontab, resolveJobSelector } from "../../domain/index.js";
 import { 
   loadSafetyConfig, 
   safetyEngine, 
@@ -19,8 +19,15 @@ import {
  */
 export const disableJobSchema = z.object({
   /** Job ID to disable */
-  jobId: z.string().min(1),
-});
+  jobId: z.string().min(1).optional(),
+  /** Command to match (must resolve to exactly one job) */
+  command: z.string().min(1).optional(),
+  /** If true, compute diff + safety but do not write */
+  dryRun: z.boolean().optional().default(false),
+}).refine(
+  (v) => (v.jobId ? 1 : 0) + (v.command ? 1 : 0) === 1,
+  { message: "Provide exactly one of jobId or command" }
+);
 
 export type DisableJobInput = z.infer<typeof disableJobSchema>;
 
@@ -28,7 +35,7 @@ export type DisableJobInput = z.infer<typeof disableJobSchema>;
  * Disable a cron job by commenting it out
  */
 export async function disableJob(input: DisableJobInput): Promise<MutationResponse> {
-  const { jobId } = input;
+  const { jobId, command, dryRun } = input;
   
   // Load safety config
   const cfg = await loadSafetyConfig();
@@ -51,17 +58,15 @@ export async function disableJob(input: DisableJobInput): Promise<MutationRespon
   const jobsBefore = [...parsed.jobs];
   
   // Find the job
-  const job = findJobById(jobId, parsed.jobs);
-  if (!job) {
+  const resolved = resolveJobSelector({ jobId, command }, parsed.jobs);
+  if (!resolved.ok) {
     return {
       status: "blocked",
-      safety: createSafetyIssue(
-        "write_failed",
-        "error",
-        `Job with ID "${jobId}" not found.`
-      )
+      safety: createSafetyIssue("write_failed", "error", resolved.error)
     };
   }
+
+  const job = resolved.job;
   
   // Check if already disabled
   if (!job.enabled) {
@@ -99,9 +104,9 @@ export async function disableJob(input: DisableJobInput): Promise<MutationRespon
   };
   
   const plan = await safetyEngine.planApply(ctx, cfg);
-  const result = await safetyEngine.execute(plan, afterCrontab, cfg);
+  const result = await safetyEngine.execute(plan, afterCrontab, cfg, { dryRun });
   
-  if (result.status === "applied") {
+  if (result.status === "applied" || result.status === "planned") {
     result.job = job;
   }
   

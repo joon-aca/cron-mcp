@@ -181,6 +181,86 @@ export function findJobById(id: string, existingJobs: CronJob[]): CronJob | unde
   return existingJobs.find(job => job.id === id);
 }
 
+export type JobSelector =
+  | { jobId: string; command?: never }
+  | { jobId?: never; command: string };
+
+/**
+ * Find jobs matching a command string.
+ * Uses the same matching semantics as duplicate detection:
+ * - exact command match OR
+ * - same executable/script path (ignoring args)
+ */
+export function findJobsByCommand(command: string, existingJobs: CronJob[]): CronJob[] {
+  return findDuplicatesByCommand(command, existingJobs);
+}
+
+export type ResolveJobSelectorResult =
+  | { ok: true; job: CronJob; matchedBy: "jobId" | "command" }
+  | { ok: false; error: string; matchedBy: "jobId" | "command" | "none"; matches?: CronJob[] };
+
+/**
+ * Resolve a job selector to a single job.
+ *
+ * Rules:
+ * - If jobId is provided: must match exactly one job.
+ * - If command is provided: must match exactly one job by command semantics.
+ *   Ambiguous matches are rejected so callers can ask users for a jobId.
+ */
+export function resolveJobSelector(
+  selector: { jobId?: string; command?: string },
+  existingJobs: CronJob[]
+): ResolveJobSelectorResult {
+  if (selector.jobId && selector.command) {
+    return {
+      ok: false,
+      matchedBy: "none",
+      error: "Provide exactly one of jobId or command (not both).",
+    };
+  }
+
+  if (selector.jobId) {
+    const job = findJobById(selector.jobId, existingJobs);
+    if (!job) {
+      return {
+        ok: false,
+        matchedBy: "jobId",
+        error: `Job with ID "${selector.jobId}" not found.`,
+      };
+    }
+    return { ok: true, matchedBy: "jobId", job };
+  }
+
+  if (selector.command) {
+    const matches = findJobsByCommand(selector.command, existingJobs);
+    if (matches.length === 0) {
+      return {
+        ok: false,
+        matchedBy: "command",
+        error: `No job found matching command "${selector.command}".`,
+      };
+    }
+
+    if (matches.length > 1) {
+      const ids = matches.map(j => j.id).join(", ");
+      return {
+        ok: false,
+        matchedBy: "command",
+        matches,
+        error: `Command match is ambiguous (${matches.length} jobs: ${ids}). Please specify jobId instead.`,
+      };
+    }
+
+    return { ok: true, matchedBy: "command", job: matches[0] };
+  }
+
+  return {
+    ok: false,
+    matchedBy: "none",
+    error: "Missing selector: provide jobId or command.",
+  };
+}
+
 /**
  * Comprehensive validation for a new job
  */

@@ -45,11 +45,15 @@ export {
   validateCommandExists,
   checkFilePermissions,
   findDuplicatesByCommand,
+  findJobsByCommand,
   findJobById,
+  resolveJobSelector,
   validateNewJob,
   CronValidationError,
   type ValidationOptions,
   type ValidationResult,
+  type JobSelector,
+  type ResolveJobSelectorResult,
 } from "./cronValidator.js";
 
 export {

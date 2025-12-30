@@ -20,6 +20,7 @@ export type SafetyIssueCode =
   | "schedule_too_frequent"
   | "scope_violation"
   | "foreign_job_modification"
+  | "job_conflict"
   | "backup_failed"
   | "write_failed";
 
@@ -108,13 +109,15 @@ export interface SafetyContext {
 // Mutation Response Types (for MCP tools)
 // ============================================================================
 
-export type MutationStatus = "applied" | "blocked" | "no-op";
+export type MutationStatus = "applied" | "blocked" | "no-op" | "planned";
 
 /**
  * Standard response format for all mutating MCP tools
  */
 export interface MutationResponse {
   status: MutationStatus;
+  /** True if this mutation was a dry-run (planned but not applied) */
+  dryRun?: boolean;
   /** The affected job (for single-job operations) */
   job?: CronJob;
   /** Affected jobs (for multi-job operations) */

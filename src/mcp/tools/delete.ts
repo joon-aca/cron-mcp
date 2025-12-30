@@ -4,7 +4,7 @@
 
 import { z } from "zod";
 import { readCrontab } from "../../adapter/index.js";
-import { parseCrontab, serializeCrontab, findJobById } from "../../domain/index.js";
+import { parseCrontab, serializeCrontab, resolveJobSelector } from "../../domain/index.js";
 import { 
   loadSafetyConfig, 
   safetyEngine, 
@@ -18,8 +18,15 @@ import {
  */
 export const deleteJobSchema = z.object({
   /** Job ID to delete */
-  jobId: z.string().min(1),
-});
+  jobId: z.string().min(1).optional(),
+  /** Command to match (must resolve to exactly one job) */
+  command: z.string().min(1).optional(),
+  /** If true, compute diff + safety but do not write */
+  dryRun: z.boolean().optional().default(false),
+}).refine(
+  (v) => (v.jobId ? 1 : 0) + (v.command ? 1 : 0) === 1,
+  { message: "Provide exactly one of jobId or command" }
+);
 
 export type DeleteJobInput = z.infer<typeof deleteJobSchema>;
 
@@ -27,7 +34,7 @@ export type DeleteJobInput = z.infer<typeof deleteJobSchema>;
  * Delete a cron job entirely
  */
 export async function deleteJob(input: DeleteJobInput): Promise<MutationResponse> {
-  const { jobId } = input;
+  const { jobId, command, dryRun } = input;
   
   // Load safety config
   const cfg = await loadSafetyConfig();
@@ -50,17 +57,15 @@ export async function deleteJob(input: DeleteJobInput): Promise<MutationResponse
   const jobsBefore = [...parsed.jobs];
   
   // Find the job
-  const job = findJobById(jobId, parsed.jobs);
-  if (!job) {
+  const resolved = resolveJobSelector({ jobId, command }, parsed.jobs);
+  if (!resolved.ok) {
     return {
       status: "blocked",
-      safety: createSafetyIssue(
-        "write_failed",
-        "error",
-        `Job with ID "${jobId}" not found.`
-      )
+      safety: createSafetyIssue("write_failed", "error", resolved.error)
     };
   }
+
+  const job = resolved.job;
 
   // Manual Scope Check
   // We don't pass the job to SafetyEngine because we want to allow deleting
@@ -73,8 +78,28 @@ export async function deleteJob(input: DeleteJobInput): Promise<MutationResponse
     };
   }
   
-  // Remove the job from the list
-  parsed.jobs = parsed.jobs.filter(j => j.id !== jobId);
+  // Remove the job from the list (preserve stable indices for segment fixup)
+  const removedIndex = parsed.jobs.findIndex(j => j.id === job.id);
+  if (removedIndex === -1) {
+    return {
+      status: "blocked",
+      safety: createSafetyIssue("write_failed", "error", "Job not found")
+    };
+  }
+
+  parsed.jobs.splice(removedIndex, 1);
+
+  // Update segments so serializeCrontab reflects the removal.
+  // Any jobIndex greater than the removed index must shift down by 1.
+  if (parsed.segments) {
+    parsed.segments = parsed.segments
+      .filter(seg => !(seg.kind === "job" && seg.jobIndex === removedIndex))
+      .map(seg => {
+        if (seg.kind !== "job") return seg;
+        if (seg.jobIndex > removedIndex) return { ...seg, jobIndex: seg.jobIndex - 1 };
+        return seg;
+      });
+  }
   
   // Serialize
   const afterCrontab = serializeCrontab(parsed).join("\n");
@@ -90,9 +115,9 @@ export async function deleteJob(input: DeleteJobInput): Promise<MutationResponse
   };
   
   const plan = await safetyEngine.planApply(ctx, cfg);
-  const result = await safetyEngine.execute(plan, afterCrontab, cfg);
+  const result = await safetyEngine.execute(plan, afterCrontab, cfg, { dryRun });
   
-  if (result.status === "applied") {
+  if (result.status === "applied" || result.status === "planned") {
     // For delete, we return the deleted job info
     result.job = job;
   }

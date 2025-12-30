@@ -64,10 +64,39 @@ sudo journalctl -u cron-mcp -f
 
 ## Configuration
 
-Environment variables:
+Cron MCP reads safety configuration from disk (YAML preferred, JSON also supported).
 
-- `CRONMCP_BACKUP_DIR` - Directory for crontab backups (default: `~/.cronmcp/backups`)
-- `CRONMCP_ALLOWED_PREFIXES` - Comma-separated list of allowed command prefixes
+Paths are tried in order:
+
+1. Explicit path (if you pass one in your own wrapper)
+2. `~/.cronmcp/config.yaml`
+3. `~/.cronmcp/config.yml`
+4. `~/.cronmcp/config.json`
+5. `/etc/cronmcp/config.yaml`
+6. `/etc/cronmcp/config.yml`
+7. `/etc/cronmcp/config.json`
+
+Example `~/.cronmcp/config.yaml`:
+
+```yaml
+scope:
+  mode: user
+  enforceScope: true
+
+command:
+  enforceAllowlist: false
+  allowedCommandPrefixes: []
+  forbiddenSubstrings:
+    - "rm -rf /"
+
+schedule:
+  minimumIntervalMinutes: 1
+  warnIfIntervalBelowMinutes: 5
+
+backup:
+  enabled: true
+  directory: ~/.cronmcp/backups
+```
 
 ## MCP Client Configuration
 

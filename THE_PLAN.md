@@ -7,15 +7,30 @@ A concrete, step-by-step development plan for building the Cron MCP server.
 ## Phase Overview
 
 | Phase | Description | Status |
-|-------|-------------|--------|
+| ----- | ----------- | ------ |
 | 1 | Repository Bootstrap & Project Skeleton | ✅ Complete |
 | 2 | Cron Adapter Layer | ✅ Complete |
 | 3 | Domain Model Layer | ✅ Complete |
-| 4 | MCP Interface Layer (Tools) | 🔲 Not Started |
-| 5 | Safety Features | 🔲 Not Started |
-| 6 | Testing Suite | 🔲 Not Started |
-| 7 | MVP Completion | 🔲 Not Started |
+| 4 | MCP Interface Layer (Tools) | ✅ Complete |
+| 5 | Safety Features | 🟨 In Progress |
+| 6 | Testing Suite | 🟨 In Progress |
+| 7 | MVP Completion | 🟨 In Progress |
 | 8 | Extended Features | 🔲 Future |
+
+---
+
+## Current Repository Status (Dec 30, 2025)
+
+Based on the current repo contents under `src/mcp/tools/` and `src/safety/`:
+
+- **Phase 4 is implemented**: all 7 MCP tools exist and are registered in `src/mcp/tools/index.ts`.
+- **Safety layer exists and is wired into mutation tools** (`createOrUpdate`, `enable`, `disable`, `delete`), including diff + backup + validation + atomic write.
+- **Testing has started**: unit tests exist in `test/unit/` for parser and round-trip behavior.
+
+Notes / Plan deviations (worth deciding explicitly):
+
+- The safety config loader supports **YAML (preferred)** and **JSON** (`~/.cronmcp/config.yaml|yml|json`).
+- Backup/diff functionality exists both in `src/util/*` and in the newer `src/safety/*` layer.
 
 ---
 
@@ -139,11 +154,11 @@ cron-mcp/
 
 ---
 
-## PHASE 4 — MCP Interface Layer 🔲
+## PHASE 4 — MCP Interface Layer (Tools) ✅
 
-### To Implement
+### Implemented
 
-Each tool maps to domain operations:
+All 7 tools are present under `src/mcp/tools/` and registered by the MCP server:
 
 #### Tool 1: `cron_list_jobs`
 - Load crontab via adapter
@@ -160,60 +175,57 @@ Each tool maps to domain operations:
 - Serialize and write
 
 #### Tool 3: `cron_disable_job`
-- Find job by ID or command
-- Set `enabled = false`
-- Serialize and write (comments out the line)
+- Disable (comment out) a job by ID
 
 #### Tool 4: `cron_enable_job`
-- Find job by ID or command
-- Set `enabled = true`
-- Serialize and write (uncomments the line)
+- Enable (uncomment) a job by ID
 
 #### Tool 5: `cron_delete_job`
-- Find job by ID or command
-- Remove from jobs array
-- Serialize and write
+- Delete a job by ID
 
 #### Tool 6: `cron_explain_schedule`
 - Parse cron expression
 - Generate human-readable description
-- Example: `"0 14 * * 1"` → `"Every Monday at 2:00 PM"`
+- Optionally include next occurrences
 
 #### Tool 7: `cron_nl_to_cron`
-- Parse natural language via `later.parse.text()`
-- Convert to standard 5-field cron expression
-- Handle common patterns:
-  - "every Monday at 2pm"
-  - "daily at midnight"
-  - "every 15 minutes"
-  - "first day of the month"
+- Parse natural language via `later`
+- Convert to a 5-field cron expression
+- Return cron + explanation
 
 ---
 
-## PHASE 5 — Safety Features 🔲
+## PHASE 5 — Safety Features 🟨
 
-### To Implement
+### Implemented
 
-- [ ] `src/util/diff.ts` — Enhanced diff display for confirmations
-- [ ] Configuration file support (`~/.cronmcp/config.yaml`)
-  - `allowedCommandPrefixes`
-  - `backupDir`
-  - `maxBackups`
-- [ ] Structured error responses for all failure modes
-- [ ] Dry-run mode for testing changes
+- Diff computation and structured diff output (Safety Diff Engine)
+- Safety configuration loader (currently JSON)
+- Command/schedule/scope validators
+- Backup-before-write inside the Safety Engine
+- Mutation tools run through the Safety Engine before writing
+
+### Still To Implement / Decide
+
+- [ ] Decide config format: keep JSON or add YAML support (and update docs accordingly)
+- [ ] Dry-run mode (compute diff + safety report but skip write)
+- [ ] Standardize structured error codes (e.g., explicit duplicate/conflict code)
 
 ---
 
-## PHASE 6 — Testing Suite 🔲
+## PHASE 6 — Testing Suite 🟨
 
-### To Implement
+### Implemented
 
-- [ ] Unit tests for parser (various crontab formats)
-- [ ] Unit tests for serializer (round-trip stability)
-- [ ] Unit tests for validator
-- [ ] Unit tests for metadata handling
-- [ ] Integration tests with mock crontab binary
-- [ ] MCP tool response format tests
+- Unit tests exist for parser + round-trip stability under `test/unit/`
+
+### Still To Implement
+
+- [ ] Unit tests for validators (cron, command, schedule interval)
+- [ ] Unit tests for metadata edge-cases (missing id/desc, malformed tags)
+- [ ] Unit tests for NL→cron engine (common phrases + failure cases)
+- [ ] Integration tests with a mock `crontab` binary / adapter
+- [ ] MCP tool response format + end-to-end tool behavior tests
 
 ---
 
@@ -228,6 +240,29 @@ MVP is complete when:
 - [ ] Natural-language scheduling works for common patterns
 - [ ] Backup system functional
 - [ ] Basic error handling in place
+
+---
+
+## Implementation Checklist (Next)
+
+An ordered checklist of the remaining work to reach a solid MVP:
+
+1) **Tool UX/Inputs**
+- [ ] Allow `cron_enable_job` / `cron_disable_job` / `cron_delete_job` to target by **jobId OR command** (plan originally allowed both)
+- [ ] Standardize tool outputs (success/no-op/blocked) so every tool returns a predictable envelope
+
+2) **Safety + Config**
+- [ ] Decide and document config format (JSON vs YAML); implement YAML loader only if needed
+- [ ] Add `dryRun` support to all mutation tools (produce diff + safety report without writing)
+- [ ] Add a dedicated safety issue code for duplicates/conflicts (so create/update conflicts aren’t encoded as `write_failed`)
+
+3) **Testing**
+- [ ] Add unit tests for `src/safety/*Validator.ts` modules
+- [ ] Add unit tests for NL parsing in `src/domain/nlToCronEngine.ts`
+- [ ] Add integration tests for tool flows using a mocked crontab adapter (no real system crontab mutation)
+
+4) **MVP Validation**
+- [ ] Verify end-to-end: `npm run build && npm start` and exercise tools against a controlled crontab fixture (test harness)
 
 ---
 
@@ -261,7 +296,7 @@ npm run clean    # Remove dist/
 ### Key Files
 
 | File | Purpose |
-|------|---------|
+| ---- | ------- |
 | `src/index.ts` | Entry point |
 | `src/mcp/server.ts` | MCP server setup |
 | `src/domain/cronParser.ts` | Crontab parsing logic |

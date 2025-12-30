@@ -5,6 +5,8 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
+import { toolBlocked, toolOk, toMcpTextResult } from "../toolEnvelope.js";
+
 // Import tool implementations
 import { listJobs, listJobsSchema } from "./listJobs.js";
 import { createOrUpdateJob, createOrUpdateSchema } from "./createOrUpdate.js";
@@ -13,6 +15,11 @@ import { enableJob, enableJobSchema } from "./enable.js";
 import { deleteJob, deleteJobSchema } from "./delete.js";
 import { explainSchedule, explainScheduleSchema } from "./explainSchedule.js";
 import { nlToCron, nlToCronSchema } from "./nlToCron.js";
+
+function blockedMessageFrom(result: any): string {
+  const msg = result?.safety?.issues?.[0]?.message;
+  return typeof msg === "string" && msg.length > 0 ? msg : "Operation blocked";
+}
 
 /**
  * Register all Cron MCP tools with the server
@@ -29,10 +36,14 @@ export function registerTools(server: McpServer): void {
       source: z.enum(["managed", "foreign"]).optional().describe("Filter by source type"),
     },
     async (args) => {
-      const result = await listJobs(args);
-      return {
-        content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
-      };
+      try {
+        const input = listJobsSchema.parse(args);
+        const result = await listJobs(input);
+        return toMcpTextResult(toolOk("cron_list_jobs", "ok", result));
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        return toMcpTextResult(toolBlocked("cron_list_jobs", message));
+      }
     }
   );
 
@@ -45,12 +56,23 @@ export function registerTools(server: McpServer): void {
       schedule: z.string().describe("Cron expression (e.g., '0 2 * * 1') or natural language (e.g., 'every Monday at 2am')"),
       description: z.string().optional().describe("Human-readable description of what this job does"),
       forceUpdate: z.boolean().optional().describe("If true, update existing job with same command instead of returning conflict"),
+      dryRun: z.boolean().optional().describe("If true, compute diff + safety report but do not write"),
     },
     async (args) => {
-      const result = await createOrUpdateJob(args as z.infer<typeof createOrUpdateSchema>);
-      return {
-        content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
-      };
+      try {
+        const input = createOrUpdateSchema.parse(args);
+        const result = await createOrUpdateJob(input);
+        const status =
+          result.status === "blocked" ? "blocked" : (result.status as "applied" | "no-op" | "planned");
+        return toMcpTextResult(
+          status === "blocked"
+            ? toolBlocked("cron_create_or_update_job", blockedMessageFrom(result), result)
+            : toolOk("cron_create_or_update_job", status, result)
+        );
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        return toMcpTextResult(toolBlocked("cron_create_or_update_job", message));
+      }
     }
   );
 
@@ -59,13 +81,25 @@ export function registerTools(server: McpServer): void {
     "cron_disable_job",
     "Disable (comment out) a cron job without removing it",
     {
-      jobId: z.string().describe("The ID of the job to disable"),
+      jobId: z.string().optional().describe("The ID of the job to disable"),
+      command: z.string().optional().describe("The command to match (must resolve to exactly one job)"),
+      dryRun: z.boolean().optional().describe("If true, compute diff + safety report but do not write"),
     },
     async (args) => {
-      const result = await disableJob(args);
-      return {
-        content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
-      };
+      try {
+        const input = disableJobSchema.parse(args);
+        const result = await disableJob(input);
+        const status =
+          result.status === "blocked" ? "blocked" : (result.status as "applied" | "no-op" | "planned");
+        return toMcpTextResult(
+          status === "blocked"
+            ? toolBlocked("cron_disable_job", blockedMessageFrom(result), result)
+            : toolOk("cron_disable_job", status, result)
+        );
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        return toMcpTextResult(toolBlocked("cron_disable_job", message));
+      }
     }
   );
 
@@ -74,13 +108,25 @@ export function registerTools(server: McpServer): void {
     "cron_enable_job",
     "Enable a previously-disabled cron job",
     {
-      jobId: z.string().describe("The ID of the job to enable"),
+      jobId: z.string().optional().describe("The ID of the job to enable"),
+      command: z.string().optional().describe("The command to match (must resolve to exactly one job)"),
+      dryRun: z.boolean().optional().describe("If true, compute diff + safety report but do not write"),
     },
     async (args) => {
-      const result = await enableJob(args);
-      return {
-        content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
-      };
+      try {
+        const input = enableJobSchema.parse(args);
+        const result = await enableJob(input);
+        const status =
+          result.status === "blocked" ? "blocked" : (result.status as "applied" | "no-op" | "planned");
+        return toMcpTextResult(
+          status === "blocked"
+            ? toolBlocked("cron_enable_job", blockedMessageFrom(result), result)
+            : toolOk("cron_enable_job", status, result)
+        );
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        return toMcpTextResult(toolBlocked("cron_enable_job", message));
+      }
     }
   );
 
@@ -89,13 +135,25 @@ export function registerTools(server: McpServer): void {
     "cron_delete_job",
     "Remove a cron job entirely from the crontab",
     {
-      jobId: z.string().describe("The ID of the job to delete"),
+      jobId: z.string().optional().describe("The ID of the job to delete"),
+      command: z.string().optional().describe("The command to match (must resolve to exactly one job)"),
+      dryRun: z.boolean().optional().describe("If true, compute diff + safety report but do not write"),
     },
     async (args) => {
-      const result = await deleteJob(args);
-      return {
-        content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
-      };
+      try {
+        const input = deleteJobSchema.parse(args);
+        const result = await deleteJob(input);
+        const status =
+          result.status === "blocked" ? "blocked" : (result.status as "applied" | "no-op" | "planned");
+        return toMcpTextResult(
+          status === "blocked"
+            ? toolBlocked("cron_delete_job", blockedMessageFrom(result), result)
+            : toolOk("cron_delete_job", status, result)
+        );
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        return toMcpTextResult(toolBlocked("cron_delete_job", message));
+      }
     }
   );
 
@@ -108,10 +166,18 @@ export function registerTools(server: McpServer): void {
       showNextOccurrences: z.number().optional().describe("Number of upcoming occurrences to show (0-10, default 3)"),
     },
     async (args) => {
-      const result = await explainSchedule(args as z.infer<typeof explainScheduleSchema>);
-      return {
-        content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
-      };
+      try {
+        const input = explainScheduleSchema.parse(args);
+        const result = await explainSchedule(input);
+        return toMcpTextResult(
+          result.valid
+            ? toolOk("cron_explain_schedule", "ok", result)
+            : toolBlocked("cron_explain_schedule", result.error ?? "Invalid schedule", result)
+        );
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        return toMcpTextResult(toolBlocked("cron_explain_schedule", message));
+      }
     }
   );
 
@@ -123,10 +189,18 @@ export function registerTools(server: McpServer): void {
       text: z.string().describe("Natural language schedule (e.g., 'every Monday at 2pm', 'daily at midnight')"),
     },
     async (args) => {
-      const result = await nlToCron(args);
-      return {
-        content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
-      };
+      try {
+        const input = nlToCronSchema.parse(args);
+        const result = await nlToCron(input);
+        return toMcpTextResult(
+          result.valid
+            ? toolOk("cron_nl_to_cron", "ok", result)
+            : toolBlocked("cron_nl_to_cron", result.error ?? "Failed to parse schedule", result)
+        );
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        return toMcpTextResult(toolBlocked("cron_nl_to_cron", message));
+      }
     }
   );
 

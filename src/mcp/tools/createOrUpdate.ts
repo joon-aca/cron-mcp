@@ -34,6 +34,8 @@ export const createOrUpdateSchema = z.object({
   description: z.string().optional(),
   /** Force update if job with same command exists */
   forceUpdate: z.boolean().optional().default(false),
+  /** If true, compute diff + safety but do not write */
+  dryRun: z.boolean().optional().default(false),
 });
 
 export type CreateOrUpdateInput = z.infer<typeof createOrUpdateSchema>;
@@ -42,7 +44,7 @@ export type CreateOrUpdateInput = z.infer<typeof createOrUpdateSchema>;
  * Create a new cron job or update existing
  */
 export async function createOrUpdateJob(input: CreateOrUpdateInput): Promise<MutationResponse> {
-  const { command, schedule, description, forceUpdate } = input;
+  const { command, schedule, description, forceUpdate, dryRun } = input;
   
   // Load safety config
   const cfg = await loadSafetyConfig();
@@ -106,7 +108,7 @@ export async function createOrUpdateJob(input: CreateOrUpdateInput): Promise<Mut
     return {
       status: "blocked",
       safety: createSafetyIssue(
-        "write_failed", // Using generic code since "duplicate" isn't in SafetyIssueCode
+        "job_conflict",
         "warning",
         `A job with command "${command}" already exists. Use forceUpdate=true to update it.`,
         {
@@ -135,6 +137,21 @@ export async function createOrUpdateJob(input: CreateOrUpdateInput): Promise<Mut
     // Create new job
     const newJob = createCronJob(command, cronExpr, description);
     parsed.jobs.push(newJob);
+
+    // If the parsed crontab has segments (it always does when parsed from text),
+    // we must also append a segment for the new job; otherwise serializeCrontab
+    // will ignore it and the diff will appear as a no-op.
+    if (parsed.segments) {
+      const newJobIndex = parsed.jobs.length - 1;
+      const last = parsed.segments[parsed.segments.length - 1];
+      const lastIsBlankRaw =
+        last?.kind === "raw" && last.lines.length > 0 && last.lines[last.lines.length - 1].trim() === "";
+
+      if (parsed.segments.length > 0 && !lastIsBlankRaw) {
+        parsed.segments.push({ kind: "raw", lines: [""] });
+      }
+      parsed.segments.push({ kind: "job", jobIndex: newJobIndex });
+    }
     resultJob = newJob;
   }
   
@@ -151,10 +168,10 @@ export async function createOrUpdateJob(input: CreateOrUpdateInput): Promise<Mut
   };
   
   const plan = await safetyEngine.planApply(ctx, cfg);
-  const result = await safetyEngine.execute(plan, afterCrontab, cfg);
+  const result = await safetyEngine.execute(plan, afterCrontab, cfg, { dryRun });
   
   // Attach the job object to the result if successful
-  if (result.status === "applied") {
+  if (result.status === "applied" || result.status === "planned") {
     result.job = resultJob;
   }
   
