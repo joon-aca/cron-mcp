@@ -22,13 +22,13 @@ git clone https://github.com/joon-aca/cron-mcp.git
 cd cron-mcp
 
 # Install dependencies
-npm install
+pnpm install
 
 # Build
-npm run build
+pnpm run build
 
 # Run
-npm start
+pnpm start
 ```
 
 For a step-by-step “recipe” setup, see QUICKSTART.md.
@@ -163,11 +163,11 @@ backup:
 ## Development
 
 ```bash
-npm run build    # Compile TypeScript
-npm start        # Run the server
-npm run dev      # Build + run
-npm run lint     # ESLint check
-npm run clean    # Remove dist/
+pnpm run build    # Compile TypeScript
+pnpm start        # Run the server
+pnpm run dev      # Build + run
+pnpm run lint     # ESLint check
+pnpm run clean    # Remove dist/
 ```
 
 ## MCP Tools

@@ -14,13 +14,13 @@ git clone https://github.com/joon-aca/cron-mcp.git
 cd cron-mcp
 
 # Install dependencies
-npm install
+pnpm install
 
 # Build
-npm run build
+pnpm run build
 
 # Test locally
-npm start
+pnpm start
 ```
 
 ## Production Deployment

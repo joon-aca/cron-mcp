@@ -12,8 +12,8 @@ A minimal recipe to build and run cron-mcp and call it from an MCP client.
 ```bash
 git clone https://github.com/joon-aca/cron-mcp.git
 cd cron-mcp
-npm install
-npm run build
+pnpm install
+pnpm run build
 ```
 
 ## 2) Run from an MCP client

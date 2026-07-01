@@ -5,7 +5,7 @@ This directory contains tests for the Cron MCP server.
 ## Running Tests
 
 ```bash
-npm test
+pnpm test
 ```
 
 ## Test Structure

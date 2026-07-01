@@ -1,6 +1,7 @@
 {
   "name": "cron-mcp",
   "version": "0.1.0",
+  "packageManager": "pnpm@10.33.2",
   "description": "Model Context Protocol server for conversational cron job management",
   "type": "module",
   "main": "dist/index.js",
